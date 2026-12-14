@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => {
       target: target.origin,
       changeOrigin: true,
       cookieDomainRewrite: '',
+      ...(service === 'auth' ? { cookiePathRewrite: { '/auth': '/api/auth/auth' } } : {}),
       rewrite: path => basePath + path.slice(prefix.length),
       configure(server) {
         server.on('error', (_, __, response) => {
@@ -31,7 +32,6 @@ export default defineConfig(({ mode }) => {
     }];
   }));
   return {
-    esbuild: { jsx: 'automatic' },
     server: { host: '127.0.0.1', port: 3000, proxy },
     preview: { host: '127.0.0.1', port: 4173, proxy },
   };

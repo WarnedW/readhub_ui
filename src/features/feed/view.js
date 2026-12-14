@@ -1,14 +1,16 @@
-import { feedPage, listItems, request } from './api.js';
+import { listItems, request } from '../../shared/http.js';
+import { bookRoute, authorRoute } from '../../shared/router.js';
+import { escapeHTML as esc, section, panel, cover, link, button } from '../../ui/components.js';
+import { feedPage } from './api.js';
 
-export function createFeedView(ui, session) {
-  const { escapeHTML: esc, screen, section, panel, cover, link, button, notify } = ui;
+export function createFeedView({ session, notify }) {
   const reactions = new Map();
   const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' });
 
   function card(item, own) {
     const id = encodeURIComponent(item.id);
-    const book = 'book/' + encodeURIComponent(item.book_id);
-    const author = 'author/' + encodeURIComponent(item.author_id);
+    const book = bookRoute(item.book_id);
+    const author = authorRoute(item.author_id);
     const title = esc(item.book_title);
     const time = new Date(item.created_at);
     const selected = reactions.get(item.id);
@@ -59,7 +61,7 @@ export function createFeedView(ui, session) {
       if (!action || control.disabled) return;
       const item = control.dataset.id ? seen.get(decodeURIComponent(control.dataset.id)) : null;
       if (action !== 'more' && !item) return;
-      if (action !== 'more' && !session.token) {
+      if (action !== 'more' && !session.user) {
         session.login();
         return;
       }
@@ -83,9 +85,9 @@ export function createFeedView(ui, session) {
           return;
         }
         const path = '/excerpts/' + encodeURIComponent(item.id);
-        const token = session.token;
+        const authorizingUser = session.user?.id;
         if (action === 'delete') {
-          await request('feed', path, { method: 'DELETE', token });
+          await session.authorized(token => request('feed', path, { method: 'DELETE', token }));
           if (active) {
             article.remove();
             if (!document.querySelector('#feed-items article')) {
@@ -98,12 +100,12 @@ export function createFeedView(ui, session) {
 
         const value = Number(control.dataset.reaction);
         const remove = reactions.get(item.id) === value;
-        await request('feed', path + '/reaction', {
+        await session.authorized(token => request('feed', path + '/reaction', {
           method: remove ? 'DELETE' : 'PUT',
           body: remove ? undefined : { reaction: value },
           token,
-        });
-        if (session.token !== token) return;
+        }));
+        if (session.user?.id !== authorizingUser) return;
         if (remove) reactions.delete(item.id);
         else reactions.set(item.id, value);
         if (!active) return;
@@ -121,29 +123,23 @@ export function createFeedView(ui, session) {
         document.querySelector(`[data-excerpt="${encodeURIComponent(item.id)}"] [data-reaction="${value}"]`)?.focus();
       } catch (error) {
         if (!active) return;
-        if (error.status === 401) session.login();
+        if (error.status === 401) session.login(true);
         else notify(error.message);
       } finally {
         controls.forEach(button => { button.disabled = false; });
       }
     }
 
-    return {
-      body,
-      click,
-      render(mode, title, description, prefix = '', action = '') {
-        return screen(mode, title, description, prefix + body, action);
-      },
-    };
+    return { body, click };
   }
 
   function publish(bookId, chapterId, text) {
-    if (![...text].length || [...text].length > 2000) throw new Error('Выберите отрывок длиной от 1 до 2000 символов.');
-    return request('feed', '/excerpts', {
+    if (!text.length || [...text].length > 2000) throw new Error('Выберите отрывок длиной от 1 до 2000 символов.');
+    return session.authorized(token => request('feed', '/excerpts', {
       method: 'POST',
       body: { book_id: bookId, chapter_id: chapterId, text },
-      token: session.token,
-    });
+      token,
+    }));
   }
 
   return { load, publish, clearReactions: () => reactions.clear() };

@@ -15,14 +15,16 @@ export function endpoint(path, query = {}) {
 
 export async function request(service, path, { method = 'GET', body, token, signal } = {}) {
   const headers = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const form = body instanceof FormData;
+  if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = 'Bearer ' + token;
 
   const timeout = AbortSignal.timeout(12000);
   const response = await fetch('/api/' + service + path, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+    body: form || body === undefined ? body : JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   }).catch(error => {
     if (signal?.aborted) throw error;
@@ -34,13 +36,19 @@ export async function request(service, path, { method = 'GET', body, token, sign
   if (!response.ok) {
     const validation = Array.isArray(data?.detail) ? data.detail.map(item => item.msg).filter(Boolean).join(' · ') : '';
     const detail = typeof data?.detail === 'string' ? data.detail : data?.message;
+    const translations = {
+      'Invalid email or password': 'Неверная почта или пароль.',
+      'Verification link is invalid or expired': 'Ссылка для подтверждения недействительна или истекла.',
+      'Request origin is not allowed': 'Этот адрес фронтенда отсутствует в списке разрешённых адресов Auth.',
+      'Chapter number already exists': 'В книге уже есть глава с таким номером.',
+    };
     const fallback = {
       401: 'Войдите в аккаунт, чтобы продолжить.',
       403: 'У вас нет доступа к этому действию.',
       404: 'Запрошенные данные не найдены.',
       429: 'Слишком много запросов. Попробуйте позже.',
     };
-    throw new ApiError(response.status, detail || validation || fallback[response.status] || `Сервис «${serviceNames[service]}» вернул ошибку HTTP ${response.status}.`, data);
+    throw new ApiError(response.status, translations[detail] || detail || validation || fallback[response.status] || `Сервис «${serviceNames[service]}» вернул ошибку HTTP ${response.status}.`, data);
   }
   if (data === null) throw new ApiError(response.status, 'Сервис вернул неожиданный ответ.');
   return data;
@@ -50,13 +58,4 @@ export function listItems(data) {
   const items = Array.isArray(data) ? data : data?.items;
   if (!Array.isArray(items)) throw new ApiError(200, 'Сервис вернул неожиданный формат списка.');
   return items;
-}
-
-export function feedPage(authorId, cursor, signal) {
-  const path = authorId ? '/feed/authors/' + encodeURIComponent(authorId) : '/feed';
-  return request('feed', endpoint(path, {
-    limit: 20,
-    after_created_at: cursor?.created_at,
-    after_id: cursor?.id,
-  }), { signal });
 }

@@ -1,0 +1,11 @@
+services:
+  frontend:
+    build: .
+    ports:
+      - "127.0.0.1:${READHUB_HTTP_PORT:-3000}:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      READHUB_AUTH_URL: ${READHUB_DOCKER_AUTH_URL:-http://host.docker.internal:8000/api/v1}
+      READHUB_BOOKS_URL: ${READHUB_DOCKER_BOOKS_URL:-http://host.docker.internal:8001/api/v1}
+      READHUB_FEED_URL: ${READHUB_DOCKER_FEED_URL:-http://host.docker.internal:8002/api/v1}
